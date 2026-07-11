@@ -1,0 +1,101 @@
+-- Carrega os serviços essenciais do Roblox
+local TweenService = game:GetService("TweenService")
+local Players = game:GetService("Players")
+local Workspace = game:GetService("Workspace")
+
+-- Define o jogador local e aguarda o carregamento do corpo (Character)
+local player = Players.LocalPlayer
+local character = player.Character or player.CharacterAdded:Wait()
+
+-- Encontra a parte principal do corpo do jogador (usada para mover o personagem)
+local root = character:WaitForChild("HumanoidRootPart", 10)
+
+-- Se o corpo do jogador não for encontrado, encerra o script para evitar erros
+if not root then return end
+
+print("--- INICIANDO BUSCA DE BAÚS 100% CORRIGIDA ---")
+
+-- Função inteligente para obter a Posição (CFrame) e o Tamanho (Size) real de qualquer objeto
+local function obterDadosDoObjeto(objeto)
+    local cframe, tamanho
+    
+    if objeto:IsA("Model") then
+        -- Se for um Modelo (grupo), calcula a caixa tridimensional dele (evita o erro de .Size nulo)
+        cframe, tamanho = objeto:GetBoundingBox()
+    elseif objeto:IsA("BasePart") then
+        -- Se for uma peça física comum, pega as propriedades diretas
+        cframe = objeto.CFrame
+        tamanho = objeto.Size
+    end
+    
+    return cframe, tamanho
+end
+
+-- Tabela para guardar os baús que já foram coletados e não repetir o teleporte neles
+local bausProcessados = {}
+
+-- Varre absolutamente todos os objetos existentes dentro do Workspace (mapa)
+for _, obj in pairs(Workspace:GetDescendants()) do
+    
+    -- Transforma o nome do objeto em letras minúsculas e procura pela palavra "chest" (baú)
+    if string.find(string.lower(obj.Name), "chest") then
+        
+        -- GARANTIDO: "IsDescendantOf" escrito com o "D" maiúsculo correto do Roblox
+        if not bausProcessados[obj] and not obj:IsDescendantOf(character) then
+            
+            -- Extrai a posição e o tamanho do objeto encontrado usando a função criada acima
+            local cframeAlvo, tamanhoReal = obterDadosDoObjeto(obj)
+            
+            -- Se o objeto tiver uma posição e tamanho válidos, continua
+            if cframeAlvo and tamanhoReal then
+                
+                -- FILTRO ANTI-ILHA: Se o objeto for maior que 15 studs de largura/comprimento, é o mapa/ilha
+                local ehIlhaOuCenario = (tamanhoReal.X > 15 or tamanhoReal.Z > 15)
+                
+                -- Se NÃO for uma ilha grande, significa que encontramos um baú legítimo
+                if not ehIlhaOuCenario then
+                    bausProcessados[obj] = true -- Marca como processado para não voltar aqui
+                    print("Baú legítimo confirmado: " .. obj.Name)
+                    
+                    -- Calcula la posición final: o centro do baú + 3 blocos (studs) para cima (eixo Y)
+                    -- Isso evita que o seu personagem fique preso dentro do chão da ilha
+                    local posicaoFinal = cframeAlvo * CFrame.new(0, 3, 0)
+                    
+                    -- Configura o movimento suave (Tween) em linha reta com duração de 0.25 segundos
+                    local infoTween = TweenInfo.new(0.25, Enum.EasingStyle.Linear)
+                    local tween = TweenService:Create(root, infoTween, {CFrame = posicaoFinal})
+                    
+                    -- Inicia o teleporte e espera ele terminar completamente
+                    tween:Play()
+                    tween.Completed:Wait()
+                    
+                    -- GARANTIDO: Identifica o local correto do TouchTransmitter se ele próprio for o objeto achado
+                    local parteDoToque = nil
+                    if obj:IsA("TouchTransmitter") then
+                        parteDoToque = obj.Parent
+                    else
+                        local sensorToque = obj:FindFirstChildWhichIsA("TouchTransmitter", true)
+                        if sensorToque then
+                            parteDoToque = sensorToque.Parent
+                        end
+                    end
+                    
+                    -- Se o sensor existir e o seu executor de script for compatível, força a colisão de coleta
+                    if parteDoToque and firetouchinterest then
+                        firetouchinterest(root, parteDoToque, 0) -- Simula que começou a encostar
+                        task.wait(0.05)                          -- Espera um milissegundo
+                        firetouchinterest(root, parteDoToque, 1) -- Simula que parou de encostar
+                    end
+                    
+                    -- Pequena pausa de 0.35 segundos para o servidor processar a recompensa antes de ir ao próximo
+                    task.wait(0.35)
+                else
+                    -- Mensagem exibida no F9 caso o script encontre uma ilha com nome de baú
+                    print("Objeto descartado por tamanho (Provável Ilha): " .. obj.Name)
+                end
+            end
+        end
+    end
+end
+
+print("--- VARREDURA FINALIZADA COM SUCESSO ---")
